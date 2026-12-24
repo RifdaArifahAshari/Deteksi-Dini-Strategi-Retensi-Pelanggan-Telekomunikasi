@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TelcoPulse Analytics — Prediksi & Monitoring Telco Customer Churn</title>
+  <meta name="description" content="Dashboard prediksi & monitoring customer churn telekomunikasi (CRISP-DM, Tuned XGBoost + SMOTE).">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/style.css">
+  <!-- Chart.js via CDN untuk grafik interaktif -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ======================= NAVIGASI ATAS ======================= -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      </div>
+      <div>TelcoPulse<small>Analytics · Customer Churn</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#dashboard" data-page="dashboard" class="active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Dashboard</span></a>
+      <a href="#evaluasi" data-page="evaluasi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+        <span>Evaluasi Model</span></a>
+      <a href="#prediksi" data-page="prediksi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <span>Prediksi Pelanggan</span></a>
+      <a href="#strategi" data-page="strategi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+        <span>Strategi & Insight</span></a>
+    </nav>
+    <div class="status-pill" id="statusPill" title="Status koneksi ke backend Flask">
+      <span class="status-dot"></span><span id="statusText">Memeriksa backend…</span>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- ======================= 1. DASHBOARD UTAMA (F-Pattern) ======================= -->
+  <section class="page active" id="page-dashboard">
+    <div class="page-head">
+      <div>
+        <h1>Dashboard Monitoring Pelanggan</h1>
+        <p>Ringkasan kondisi pelanggan dari dataset Kaggle <b>blastchar/telco-customer-churn</b> — split stratified 80% train / 20% test.</p>
+      </div>
+      <div>
+        <span class="filter-label">Sumber data:</span>
+        <div class="segmented" id="splitFilter">
+          <button data-split="all" class="active">Data Gabungan</button>
+          <button data-split="train">Data Train 80%</button>
+          <button data-split="test">Data Test 20%</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Baris 1: KPI Cards -->
+    <div class="grid g-4">
+      <div class="card kpi blue">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+        <div class="kpi-label">Total Pelanggan</div>
+        <div class="kpi-value" id="kpiTotal">–</div>
+        <div class="kpi-foot" id="kpiTotalFoot">–</div>
+      </div>
+      <div class="card kpi orange">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 18l-9.5-9.5-5 5L1 6"/><path d="M17 18h6v-6"/></svg></div>
+        <div class="kpi-label">Churn Rate</div>
+        <div class="kpi-value" id="kpiChurn">–</div>
+        <div class="kpi-foot" id="kpiChurnFoot">–</div>
+      </div>
+      <div class="card kpi teal">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg></div>
+        <div class="kpi-label">Retention Rate</div>
+        <div class="kpi-value" id="kpiRetain">–</div>
+        <div class="kpi-foot" id="kpiRetainFoot">–</div>
+      </div>
+      <div class="card kpi blue">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+        <div class="kpi-label">Rata-rata Tagihan Bulanan</div>
+        <div class="kpi-value" id="kpiMonthly">–</div>
+        <div class="kpi-foot" id="kpiMonthlyFoot">–</div>
+      </div>
+    </div>
+
+    <!-- Baris 2: Grafik tenure Train vs Test (kiri) + Donut (kanan) -->
+    <div class="grid g-21">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Distribusi Churn berdasarkan Lama Berlangganan (Tenure)</div>
+            <div class="card-sub" id="tenureSub">Perbandingan Data Train vs Data Test — batang = jumlah pelanggan, garis = churn rate</div>
+          </div>
+          <div class="segmented sm" id="tenureMode">
+            <button data-mode="count" class="active">Jumlah</button>
+            <button data-mode="pct">% per Split</button>
+          </div>
+        </div>
+        <div class="chart-box lg"><canvas id="chartTenure"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Komposisi Churn vs No Churn</div>
+            <div class="card-sub" id="donutSub">Data Gabungan</div>
+          </div>
+        </div>
+        <div class="chart-box sm">
+          <canvas id="chartDonut"></canvas>
+          <div class="donut-center"><div><b id="donutPct">–</b><span>Churn Rate</span></div></div>
+        </div>
+        <div class="legend-row">
+          <div><span class="dot" style="background:#2563EB"></span>No Churn<b id="donutRetain">–</b></div>
+          <div><span class="dot" style="background:#F97316"></span>Churn<b id="donutChurn">–</b></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Baris 3: Faktor penyebab utama churn -->
+    <div class="card-head" style="margin:6px 0 12px">
+      <div>
+        <div class="card-title">Faktor Penyebab Utama Churn</div>
+        <div class="card-sub">Proporsi churn per kategori (100% stacked) — arahkan kursor untuk melihat jumlah pelanggan</div>
+      </div>
+    </div>
+    <div class="grid g-3">
+      <div class="card"><div class="card-title">Tipe Kontrak (Contract)</div><div class="card-sub" id="fContractSub">–</div><div class="chart-box sm"><canvas id="chartContract"></canvas></div></div>
+      <div class="card"><div class="card-title">Layanan Internet (InternetService)</div><div class="card-sub" id="fInternetSub">–</div><div class="chart-box sm"><canvas id="chartInternet"></canvas></div></div>
+      <div class="card"><div class="card-title">Metode Pembayaran (PaymentMethod)</div><div class="card-sub" id="fPaymentSub">–</div><div class="chart-box sm"><canvas id="chartPayment"></canvas></div></div>
+    </div>
+  </section>
+
+  <!-- ======================= 2. EVALUASI MODEL ======================= -->
+  <section class="page" id="page-evaluasi">
+    <div class="page-head">
+      <div>
+        <h1>Evaluasi Model Machine Learning</h1>
+        <p>Hasil 3 iterasi CRISP-DM pada data test (1.409 pelanggan). Model terpilih: <b>Tuned XGBoost + SMOTE</b>.</p>
+      </div>
+      <span class="badge blue">Fokus metrik: Recall & F1 kelas Churn</span>
+    </div>
+
+    <!-- Kartu ringkasan metrik model terbaik -->
+    <div class="grid g-5" id="metricCards"></div>
+
+    <!-- Tabel perbandingan 3 iterasi -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Perbandingan Performa 3 Iterasi CRISP-DM</div>
+          <div class="card-sub">Iterasi 1: Baseline · Iterasi 2: Perbandingan model + SMOTE (5-Fold Stratified CV) · Iterasi 3: Hyperparameter Tuning (RandomizedSearchCV)</div>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="resultTable"></table></div>
+      <div class="chips" style="margin-top:14px" id="bestParams"></div>
+    </div>
+
+    <!-- Confusion matrix + ROC -->
+    <div class="grid g-12">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Confusion Matrix — Tuned XGBoost + SMOTE</div>
+            <div class="card-sub">Klik / arahkan kursor pada sel untuk penjelasan</div>
+          </div>
+          <div class="segmented sm" id="cmMode">
+            <button data-mode="count" class="active">Jumlah</button>
+            <button data-mode="pct">% Aktual</button>
+          </div>
+        </div>
+        <div class="cm-wrap" id="cmGrid"></div>
+        <div class="cm-info" id="cmInfo">Pilih salah satu sel untuk melihat arti bisnisnya.</div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Kurva ROC — Baseline vs Tuned Model</div>
+            <div class="card-sub">Semakin dekat ke pojok kiri atas, semakin baik pemisahan kelas</div>
+          </div>
+        </div>
+        <div class="chart-box lg"><canvas id="chartRoc"></canvas></div>
+      </div>
+    </div>
+
+    <!-- Feature importance -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Top 10 Feature Importance</div>
+          <div class="card-sub">Fitur yang paling memengaruhi keputusan model XGBoost dalam memprediksi churn</div>
+        </div>
+      </div>
+      <div class="chart-box lg"><canvas id="chartFI"></canvas></div>
+    </div>
+  </section>
+
+  <!-- ======================= 3. PREDIKSI PELANGGAN ======================= -->
+  <section class="page" id="page-prediksi">
+    <div class="page-head">
+      <div>
+        <h1>Simulasi Prediksi Risiko Churn</h1>
+        <p>Masukkan profil pelanggan, lalu model akan menghitung probabilitas churn secara real-time.</p>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost" id="presetRisk">⚠️ Contoh Risiko Tinggi</button>
+        <button class="btn btn-ghost" id="presetSafe">✅ Contoh Pelanggan Loyal</button>
+      </div>
+    </div>
+
+    <div class="grid g-12">
+      <!-- Formulir input -->
+      <form class="card" id="predictForm" autocomplete="off">
+        <div class="card-head"><div><div class="card-title">Profil Pelanggan</div><div class="card-sub">Field utama sesuai fitur model pipeline</div></div></div>
+        <div class="form-grid">
+          <div class="field full">
+            <label>Lama Berlangganan (tenure) <em id="tenureVal">12 bulan</em></label>
+            <input type="range" min="0" max="72" value="12" id="tenure" name="tenure">
+          </div>
+          <div class="field">
+            <label>Tipe Kontrak (Contract)</label>
+            <select class="input" id="Contract" name="Contract">
+              <option>Month-to-month</option><option>One year</option><option>Two year</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Layanan Internet</label>
+            <select class="input" id="InternetService" name="InternetService">
+              <option>Fiber optic</option><option>DSL</option><option value="No">Tidak ada (No)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Metode Pembayaran</label>
+            <select class="input" id="PaymentMethod" name="PaymentMethod">
+              <option>Electronic check</option><option>Mailed check</option>
+              <option>Bank transfer (automatic)</option><option>Credit card (automatic)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Pembayaran Otomatis (Auto-pay)</label>
+            <div class="switch-row">
+              <span class="hint" id="autoPayText">Tidak aktif</span>
+              <label class="switch"><input type="checkbox" id="is_auto_pay"><i></i></label>
+            </div>
+          </div>
+          <div class="field">
+            <label>Tagihan Bulanan (MonthlyCharges, $)</label>
+            <input class="input" type="number" step="0.01" min="18" max="120" value="75" id="MonthlyCharges">
+          </div>
+          <div class="field">
+            <label>Total Tagihan (TotalCharges, $) <a href="#" id="autoTotal" class="hint" style="color:var(--blue)">hitung otomatis</a></label>
+            <input class="input" type="number" step="0.01" min="0" value="900" id="TotalCharges">
+          </div>
+          <div class="field full">
+            <label>Layanan Tambahan <em id="svcCount">0 layanan</em></label>
+            <div class="svc-grid" id="svcGrid"></div>
+          </div>
+          <details class="adv">
+            <summary>Opsi lanjutan (demografi & billing)</summary>
+            <div class="form-grid">
+              <div class="field"><label>Gender</label><select class="input" id="gender"><option>Female</option><option>Male</option></select></div>
+              <div class="field"><label>Senior Citizen</label><select class="input" id="SeniorCitizen"><option value="0">Tidak</option><option value="1">Ya</option></select></div>
+              <div class="field"><label>Partner</label><select class="input" id="Partner"><option>No</option><option>Yes</option></select></div>
+              <div class="field"><label>Dependents</label><select class="input" id="Dependents"><option>No</option><option>Yes</option></select></div>
+              <div class="field"><label>Paperless Billing</label><select class="input" id="PaperlessBilling"><option>Yes</option><option>No</option></select></div>
+            </div>
+          </details>
+          <div class="field full">
+            <button type="submit" class="btn btn-primary" id="btnPredict">Prediksi Risiko Churn</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Panel hasil -->
+      <div class="card" id="resultCard">
+        <div class="card-head">
+          <div><div class="card-title">Hasil Prediksi</div><div class="card-sub" id="resultSource">Belum ada prediksi</div></div>
+        </div>
+        <div id="resultBody">
+          <div class="result-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+            <p>Isi profil pelanggan lalu klik <b>Prediksi Risiko Churn</b>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 4. STRATEGI & INSIGHT BISNIS ======================= -->
+  <section class="page" id="page-strategi">
+    <div class="page-head">
+      <div>
+        <h1>Strategi & Insight Bisnis</h1>
+        <p>Rekomendasi langkah retensi berdasarkan temuan data dan model prediksi.</p>
+      </div>
+    </div>
+
+    <div class="grid g-4" id="highlights"></div>
+
+    <div class="grid g-2">
+      <div class="card">
+        <div class="card-head"><div>
+          <div class="card-title">Kurva Penurunan Pelanggan per Fase Tenure</div>
+          <div class="card-sub">Churn rate tertinggi terjadi di bulan-bulan awal berlangganan</div>
+        </div></div>
+        <div class="chart-box"><canvas id="chartDecline"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div>
+          <div class="card-title">Segmen Prioritas Retensi</div>
+          <div class="card-sub">Kombinasi atribut dengan churn rate tertinggi (data gabungan)</div>
+        </div></div>
+        <div id="segmentList"></div>
+      </div>
+    </div>
+
+    <div class="card-head" style="margin:6px 0 12px"><div>
+      <div class="card-title">Rencana Aksi Pemasaran</div>
+      <div class="card-sub">Diprioritaskan berdasarkan dampak terhadap pendapatan berisiko</div>
+    </div></div>
+    <div class="grid g-4" id="actionPlan"></div>
+  </section>
+
+  <div class="footer">TelcoPulse Analytics · CRISP-DM Telco Customer Churn · Rifda Arifah Ashari (23670112) · <span id="footMeta"></span></div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<!-- Data statis tersemat (fallback bila static/data.json tidak bisa di-fetch, mis. dibuka via file://).
+     Diperbarui otomatis oleh tools/build_data.py -->
+<script id="embedded-data" type="application/json">{"meta":{"project":"TelcoPulse Analytics","dataset":"blastchar/telco-customer-churn (Kaggle)","rows":7043,"features":22,"train_size":5634,"test_size":1409,"model":"Tuned XGBoost + SMOTE (best_telco_churn_pipeline.joblib)","generated_at":"2026-12-24 22:24"},"splits":{"all":{"kpi":{"total":7043,"churn":1869,"retain":5174,"churn_rate":0.2654,"retention_rate":0.7346,"avg_monthly":64.76,"avg_tenure":32.4,"monthly_revenue":456116.6,"revenue_at_risk":139130.85},"tenure":{"labels":["0-6 bln","7-12 bln","13-24 bln","25-36 bln","37-48 bln","49-60 bln","61-72 bln"],"churn":[784,253,294,180,145,120,93],"retain":[697,452,730,652,617,712,1314]},"factors":{"Contract":{"labels":["Month-to-month","One year","Two year"],"churn":[1655,166,48],"retain":[2220,1307,1647],"churn_rate":[0.4271,0.1127,0.0283]},"InternetService":{"labels":["Fiber optic","DSL","No"],"churn":[1297,459,113],"retain":[1799,1962,1413],"churn_rate":[0.4189,0.1896,0.074]},"PaymentMethod":{"labels":["Electronic check","Mailed check","Bank transfer (automatic)","Credit card (automatic)"],"churn":[1071,308,258,232],"retain":[1294,1304,1286,1290],"churn_rate":[0.4529,0.1911,0.1671,0.1524]}}},"train":{"kpi":{"total":5634,"churn":1495,"retain":4139,"churn_rate":0.2654,"retention_rate":0.7346,"avg_monthly":64.93,"avg_tenure":32.5,"monthly_revenue":365815.4,"revenue_at_risk":111915.95},"tenure":{"labels":["0-6 bln","7-12 bln","13-24 bln","25-36 bln","37-48 bln","49-60 bln","61-72 bln"],"churn":[611,211,234,140,121,101,77],"retain":[559,356,584,529,500,557,1054]},"factors":{"Contract":{"labels":["Month-to-month","One year","Two year"],"churn":[1326,130,39],"retain":[1776,1043,1320],"churn_rate":[0.4275,0.1108,0.0287]},"InternetService":{"labels":["Fiber optic","DSL","No"],"churn":[1045,362,88],"retain":[1438,1575,1126],"churn_rate":[0.4209,0.1869,0.0725]},"PaymentMethod":{"labels":["Electronic check","Mailed check","Bank transfer (automatic)","Credit card (automatic)"],"churn":[865,248,201,181],"retain":[1026,1038,1043,1032],"churn_rate":[0.4574,0.1928,0.1616,0.1492]}}},"test":{"kpi":{"total":1409,"churn":374,"retain":1035,"churn_rate":0.2654,"retention_rate":0.7346,"avg_monthly":64.09,"avg_tenure":31.9,"monthly_revenue":90301.2,"revenue_at_risk":27214.9},"tenure":{"labels":["0-6 bln","7-12 bln","13-24 bln","25-36 bln","37-48 bln","49-60 bln","61-72 bln"],"churn":[173,42,60,40,24,19,16],"retain":[138,96,146,123,117,155,260]},"factors":{"Contract":{"labels":["Month-to-month","One year","Two year"],"churn":[329,36,9],"retain":[444,264,327],"churn_rate":[0.4256,0.12,0.0268]},"InternetService":{"labels":["Fiber optic","DSL","No"],"churn":[252,97,25],"retain":[361,387,287],"churn_rate":[0.4111,0.2004,0.0801]},"PaymentMethod":{"labels":["Electronic check","Mailed check","Bank transfer (automatic)","Credit card (automatic)"],"churn":[206,60,57,51],"retain":[268,266,243,258],"churn_rate":[0.4346,0.184,0.19,0.165]}}}},"model":{"results":[{"iteration":1,"model":"Baseline - Logistic Regression (No SMOTE)","cv_auc":null,"cv_std":null,"accuracy":0.8098,"precision":0.6803,"recall":0.5348,"f1":0.5988,"roc_auc":0.8467},{"iteration":2,"model":"Logistic Regression + SMOTE","cv_auc":0.8467,"cv_std":0.0121,"accuracy":0.7402,"precision":0.5069,"recall":0.7861,"f1":0.6164,"roc_auc":0.8453},{"iteration":2,"model":"Decision Tree + SMOTE","cv_auc":0.6673,"cv_std":0.0102,"accuracy":0.7353,"precision":0.5012,"recall":0.5615,"f1":0.5296,"roc_auc":0.6796},{"iteration":2,"model":"Random Forest + SMOTE","cv_auc":0.8238,"cv_std":0.0128,"accuracy":0.7672,"precision":0.5608,"recall":0.5668,"f1":0.5638,"roc_auc":0.8244},{"iteration":2,"model":"Gradient Boosting + SMOTE","cv_auc":0.8461,"cv_std":0.0136,"accuracy":0.7736,"precision":0.5624,"recall":0.6631,"f1":0.6086,"roc_auc":0.8399},{"iteration":2,"model":"XGBoost + SMOTE","cv_auc":0.823,"cv_std":0.0059,"accuracy":0.7736,"precision":0.5722,"recall":0.5829,"f1":0.5775,"roc_auc":0.824},{"iteration":3,"model":"Tuned XGBoost + SMOTE","cv_auc":0.8467,"cv_std":null,"accuracy":0.775,"precision":0.5629,"recall":0.6818,"f1":0.6167,"roc_auc":0.8429,"best":true}],"best_params":{"subsample":0.8,"n_estimators":200,"min_child_weight":1,"max_depth":3,"learning_rate":0.05,"colsample_bytree":0.8},"confusion_matrix":[[837,198],[119,255]],"reproduced":{"metrics":{"accuracy":0.7779,"precision":0.5667,"recall":0.6925,"f1":0.6233,"roc_auc":0.8426},"confusion_matrix":[[837,198],[115,259]]},"roc":{"baseline":{"auc":0.8467,"points":[[0.0,0.0],[0.0019,0.0508],[0.0077,0.1283],[0.0126,0.1524],[0.0174,0.2059],[0.0213,0.2353],[0.0261,0.2647],[0.0309,0.2888],[0.0386,0.3048],[0.0415,0.3209],[0.0502,0.3396],[0.0551,0.369],[0.0589,0.4171],[0.0628,0.4358],[0.0667,0.4572],[0.0754,0.4759],[0.0783,0.4973],[0.0821,0.508],[0.086,0.5187],[0.0899,0.5348],[0.1005,0.5535],[0.1053,0.5642],[0.114,0.5749],[0.1285,0.5882],[0.1333,0.5989],[0.143,0.6096],[0.1517,0.6283],[0.1585,0.6364],[0.17,0.6578],[0.1739,0.6765],[0.1874,0.6845],[0.1903,0.7005],[0.201,0.7112],[0.2106,0.7219],[0.2135,0.7353],[0.2261,0.7433],[0.2329,0.754],[0.2512,0.7647],[0.2696,0.7754],[0.2783,0.7968],[0.2899,0.8048],[0.3034,0.8182],[0.3188,0.8262],[0.3295,0.8342],[0.3372,0.8449],[0.3507,0.8529],[0.3575,0.869],[0.3749,0.8824],[0.3894,0.893],[0.3952,0.9037],[0.4174,0.9144],[0.43,0.9251],[0.4493,0.9332],[0.5111,0.9439],[0.5256,0.9545],[0.544,0.9626],[0.5729,0.9733],[0.6155,0.9813],[0.7005,0.992],[1.0,1.0]]},"tuned":{"auc":0.8429,"points":[[0.0,0.0],[0.001,0.0508],[0.0048,0.0642],[0.0077,0.1123],[0.0126,0.1497],[0.0184,0.1738],[0.0213,0.2005],[0.0251,0.2166],[0.0319,0.2567],[0.0357,0.3021],[0.0406,0.3182],[0.0454,0.3342],[0.0493,0.369],[0.0531,0.3904],[0.0599,0.4251],[0.0657,0.4412],[0.0734,0.4652],[0.0773,0.4893],[0.0812,0.5053],[0.0947,0.516],[0.0986,0.5348],[0.1082,0.5508],[0.1227,0.5588],[0.1314,0.5829],[0.1391,0.5963],[0.1469,0.6096],[0.1536,0.6257],[0.1671,0.6337],[0.171,0.6524],[0.1797,0.6631],[0.1874,0.6898],[0.2048,0.7032],[0.2126,0.7193],[0.2193,0.7353],[0.2261,0.746],[0.2329,0.7567],[0.2406,0.7727],[0.2551,0.7807],[0.2657,0.7914],[0.286,0.7995],[0.2966,0.8128],[0.3198,0.8235],[0.3275,0.8342],[0.3372,0.8422],[0.3565,0.8556],[0.3797,0.8663],[0.3855,0.8797],[0.4077,0.893],[0.4222,0.9064],[0.4473,0.9144],[0.4599,0.9305],[0.4831,0.9385],[0.4947,0.9492],[0.5604,0.9572],[0.5739,0.9679],[0.5923,0.9759],[0.6464,0.9866],[0.7372,0.992],[0.9256,0.9947],[1.0,1.0]]}},"feature_importance":[{"feature":"Contract_Two year","importance":0.1997},{"feature":"Contract_One year","importance":0.0975},{"feature":"InternetService_Fiber optic","importance":0.0958},{"feature":"PaymentMethod_Electronic check","importance":0.0592},{"feature":"PaperlessBilling_Yes","importance":0.0519},{"feature":"OnlineSecurity_Yes","importance":0.043},{"feature":"Dependents_Yes","importance":0.0393},{"feature":"InternetService_No","importance":0.0376},{"feature":"OnlineBackup_No internet service","importance":0.0367},{"feature":"TechSupport_Yes","importance":0.0333}]},"segments":[{"segment":"Kontrak Bulanan + Fiber Optic","customers":2128,"churn":1162,"churn_rate":0.5461,"revenue_at_risk":100482.0},{"segment":"Electronic Check + Tenure ≤ 12 bln","customers":978,"churn":606,"churn_rate":0.6196,"revenue_at_risk":43959.95},{"segment":"Tanpa TechSupport & OnlineSecurity","customers":2553,"churn":1250,"churn_rate":0.4896,"revenue_at_risk":95152.55},{"segment":"Senior Citizen + Kontrak Bulanan","customers":807,"churn":441,"churn_rate":0.5465,"revenue_at_risk":35111.25},{"segment":"Tagihan > $70 + Tenure ≤ 12 bln","customers":875,"churn":594,"churn_rate":0.6789,"revenue_at_risk":49871.3},{"segment":"Kontrak 2 Tahun (pembanding)","customers":1695,"churn":48,"churn_rate":0.0283,"revenue_at_risk":4165.3}],"fallback_model":{"intercept":-0.2674,"numeric":{"tenure":{"mean":32.48509,"std":24.56874},"MonthlyCharges":{"mean":64.92996,"std":30.13811},"TotalCharges":{"mean":2299.33468,"std":2279.20428},"total_services":{"mean":3.38303,"std":2.07114},"is_auto_pay":{"mean":0.4361,"std":0.49594}},"coef":{"tenure":-1.11892,"MonthlyCharges":0.12956,"TotalCharges":0.52492,"total_services":-0.13523,"is_auto_pay":-0.14,"Contract=One year":-0.83105,"Contract=Two year":-1.6299,"InternetService=Fiber optic":0.81265,"InternetService=No":-0.80921,"PaymentMethod=Electronic check":0.25047,"PaymentMethod=Mailed check":-0.30529,"PaymentMethod=Credit card (automatic)":-0.01731},"note":"Logistic Regression ringan (class_weight=balanced) — hanya untuk fallback offline."}}</script>
+
+<script>
+/* ==========================================================================
+   TelcoPulse Analytics — Logika Frontend (SPA)
+   ========================================================================== */
+const C = { blue: '#2563EB', teal: '#0D9488', orange: '#F97316', red: '#EF4444', text: '#0F172A', muted: '#64748B', border: '#E2E8F0' };
+const state = { data: null, split: 'all', tenureMode: 'count', cmMode: 'count', api: null, charts: {} };
+
+// ---------- Utilitas format angka (locale Indonesia) ----------
+const fmt = n => Number(n).toLocaleString('id-ID');
+const pct = (n, d = 1) => (n * 100).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+const usd = (n, d = 2) => '$' + Number(n).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const $ = id => document.getElementById(id);
+const SPLIT_NAME = { all: 'Data Gabungan', train: 'Data Train (80%)', test: 'Data Test (20%)' };
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// Pengaturan global Chart.js (font, tooltip informatif)
+Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+Chart.defaults.color = C.muted;
+Chart.defaults.plugins.tooltip.backgroundColor = '#0F172A';
+Chart.defaults.plugins.tooltip.padding = 12;
+Chart.defaults.plugins.tooltip.cornerRadius = 10;
+Chart.defaults.plugins.tooltip.titleFont = { weight: '700' };
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.legend.labels.boxWidth = 8;
+
+function makeChart(key, canvasId, config) {
+  if (state.charts[key]) state.charts[key].destroy();
+  state.charts[key] = new Chart($(canvasId), config);
+}
+
+// ---------- Deteksi backend Flask ----------
+// Jika dibuka lewat Flask -> endpoint relatif; jika lewat GitHub Pages / file:// -> coba server lokal
+function apiCandidates() {
+  const local = ['http://127.0.0.1:5000', 'http://localhost:5000'];
+  const params = new URLSearchParams(location.search);
+  if (params.get('api')) return [params.get('api').replace(/\/$/, '')];   // override manual: ?api=http://host:port
+  if (location.protocol.startsWith('http') && !location.hostname.endsWith('github.io')) return ['', ...local];
+  return local;
+}
+async function fetchTimeout(url, opts = {}, ms = 1800) {
+  const ctrl = new AbortController(); const h = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(h); }
+}
+async function detectBackend() {
+  for (const base of apiCandidates()) {
+    try {
+      const r = await fetchTimeout(base + '/api/health');
+      if (r.ok) { const j = await r.json(); if (j.status === 'ok') return { base, model: j.model_loaded }; }
+    } catch (e) { /* lanjut ke kandidat berikutnya */ }
+  }
+  return null;
+}
+function setStatus(api) {
+  const p = $('statusPill');
+  p.classList.remove('online', 'offline');
+  if (api && api.model) { p.classList.add('online'); $('statusText').textContent = 'Model Online (Flask)'; }
+  else { p.classList.add('offline'); $('statusText').textContent = api ? 'Flask aktif · model belum dimuat' : 'Mode Statis · Simulasi'; }
+}
+
+// ---------- Memuat data: /api/metrics -> static/data.json -> JSON tersemat ----------
+async function loadData() {
+  const tries = [];
+  if (state.api) tries.push(state.api.base + '/api/metrics');
+  tries.push('static/data.json');
+  for (const url of tries) {
+    try { const r = await fetchTimeout(url, {}, 4000); if (r.ok) return await r.json(); } catch (e) { }
+  }
+  return JSON.parse($('embedded-data').textContent);
+}
+
+/* ======================= DASHBOARD ======================= */
+function renderDashboard() {
+  const D = state.data, s = D.splits[state.split], k = s.kpi, all = D.splits.all.kpi;
+  // KPI cards
+  $('kpiTotal').textContent = fmt(k.total);
+  $('kpiTotalFoot').innerHTML = state.split === 'all'
+    ? `<b>${fmt(D.splits.train.kpi.total)}</b> train · <b>${fmt(D.splits.test.kpi.total)}</b> test`
+    : `<b>${pct(k.total / all.total, 0)}</b> dari ${fmt(all.total)} pelanggan`;
+  $('kpiChurn').textContent = pct(k.churn_rate, 2);
+  $('kpiChurnFoot').innerHTML = `<b>${fmt(k.churn)}</b> pelanggan berhenti berlangganan`;
+  $('kpiRetain').textContent = pct(k.retention_rate, 2);
+  $('kpiRetainFoot').innerHTML = `<b>${fmt(k.retain)}</b> pelanggan tetap bertahan`;
+  $('kpiMonthly').textContent = usd(k.avg_monthly);
+  $('kpiMonthlyFoot').innerHTML = `Pendapatan berisiko <b style="color:${C.orange}">${usd(k.revenue_at_risk, 0)}</b>/bln`;
+
+  renderTenureChart();
+  // Donut chart Churn vs No Churn
+  $('donutSub').textContent = SPLIT_NAME[state.split] + ' · ' + fmt(k.total) + ' pelanggan';
+  $('donutPct').textContent = pct(k.churn_rate, 1);
+  $('donutRetain').textContent = fmt(k.retain);
+  $('donutChurn').textContent = fmt(k.churn);
+  makeChart('donut', 'chartDonut', {
+    type: 'doughnut',
+    data: { labels: ['No Churn (Retain)', 'Churn'], datasets: [{ data: [k.retain, k.churn], backgroundColor: [C.blue, C.orange], borderWidth: 3, borderColor: '#fff', hoverOffset: 8 }] },
+    options: {
+      cutout: '72%', maintainAspectRatio: false, plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: c => ` ${c.label}: ${fmt(c.raw)} pelanggan (${pct(c.raw / k.total)})` } } }
+    }
+  });
+  // Faktor penyebab churn
+  renderFactor('contract', 'chartContract', 'fContractSub', s.factors.Contract);
+  renderFactor('internet', 'chartInternet', 'fInternetSub', s.factors.InternetService);
+  renderFactor('payment', 'chartPayment', 'fPaymentSub', s.factors.PaymentMethod);
+}
+
+// Grafik tenure: perbandingan Train vs Test (batang bertumpuk + garis churn rate)
+function renderTenureChart() {
+  const D = state.data, mode = state.tenureMode;
+  const splits = state.split === 'all' ? ['train', 'test'] : [state.split];
+  const palette = { train: { churn: C.orange, retain: C.blue, line: '#EA580C' }, test: { churn: C.red, retain: C.teal, line: '#B91C1C' } };
+  const name = { train: 'Train', test: 'Test' };
+  const datasets = [];
+  splits.forEach(sp => {
+    const t = D.splits[sp].tenure, tot = D.splits[sp].kpi.total;
+    const v = arr => mode === 'pct' ? arr.map(x => +(x / tot * 100).toFixed(2)) : arr;
+    datasets.push({ type: 'bar', label: `${name[sp]} · No Churn`, data: v(t.retain), backgroundColor: palette[sp].retain + 'CC', stack: sp, borderRadius: 4, _raw: t.retain, _sp: sp });
+    datasets.push({ type: 'bar', label: `${name[sp]} · Churn`, data: v(t.churn), backgroundColor: palette[sp].churn, stack: sp, borderRadius: 4, _raw: t.churn, _sp: sp });
+  });
+  splits.forEach(sp => {
+    const t = D.splits[sp].tenure;
+    datasets.push({ type: 'line', label: `Churn Rate ${name[sp]}`, yAxisID: 'y1', tension: .35, borderWidth: 2.5, pointRadius: 4,
+      borderColor: palette[sp].line, backgroundColor: palette[sp].line, borderDash: sp === 'test' ? [6, 4] : [],
+      data: t.churn.map((c, i) => +(c / (c + t.retain[i]) * 100).toFixed(2)), _sp: sp });
+  });
+  $('tenureSub').textContent = (state.split === 'all' ? 'Perbandingan Data Train vs Data Test' : SPLIT_NAME[state.split]) +
+    (mode === 'pct' ? ' — batang = % pelanggan dalam split' : ' — batang = jumlah pelanggan') + ', garis = churn rate';
+  makeChart('tenure', 'chartTenure', {
+    data: { labels: D.splits.all.tenure.labels, datasets },
+    options: {
+      maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: { stacked: true, title: { display: true, text: mode === 'pct' ? '% pelanggan' : 'Jumlah pelanggan' }, grid: { color: '#F1F5F9' } },
+        y1: { position: 'right', min: 0, max: 100, title: { display: true, text: 'Churn rate (%)' }, grid: { display: false }, ticks: { callback: v => v + '%' } }
+      },
+      plugins: {
+        legend: { position: 'bottom' },
+        tooltip: { callbacks: {
+          title: it => 'Tenure ' + it[0].label,
+          label: c => {
+            const ds = c.dataset;
+            if (ds.type === 'line') return ` ${ds.label}: ${c.raw.toLocaleString('id-ID')}%`;
+            const raw = ds._raw[c.dataIndex], tot = state.data.splits[ds._sp].kpi.total;
+            return ` ${ds.label}: ${fmt(raw)} pelanggan (${pct(raw / tot)} dari split)`;
+          }
+        } }
+      }
+    }
+  });
+}
+
+// Grafik batang horizontal 100% stacked untuk faktor churn
+function renderFactor(key, canvasId, subId, f) {
+  const tot = f.labels.map((_, i) => f.churn[i] + f.retain[i]);
+  const maxI = f.churn_rate.indexOf(Math.max(...f.churn_rate));
+  $(subId).innerHTML = `Tertinggi: <b style="color:${C.orange}">${f.labels[maxI]}</b> (${pct(f.churn_rate[maxI])} churn)`;
+  makeChart(key, canvasId, {
+    type: 'bar',
+    data: { labels: f.labels, datasets: [
+      { label: 'Churn', data: f.churn.map((c, i) => +(c / tot[i] * 100).toFixed(2)), backgroundColor: C.orange, borderRadius: 4, _raw: f.churn },
+      { label: 'No Churn', data: f.retain.map((c, i) => +(c / tot[i] * 100).toFixed(2)), backgroundColor: C.blue + '33', hoverBackgroundColor: C.blue + '66', borderRadius: 4, _raw: f.retain }
+    ] },
+    options: {
+      indexAxis: 'y', maintainAspectRatio: false,
+      scales: { x: { stacked: true, max: 100, ticks: { callback: v => v + '%' }, grid: { color: '#F1F5F9' } }, y: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } } },
+      plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: {
+        label: c => ` ${c.dataset.label}: ${c.raw.toLocaleString('id-ID')}% (${fmt(c.dataset._raw[c.dataIndex])} dari ${fmt(tot[c.dataIndex])} pelanggan)`
+      } } }
+    }
+  });
+}
+
+/* ======================= EVALUASI MODEL ======================= */
+const METRICS = [['accuracy', 'Accuracy', 'Proporsi prediksi benar'], ['precision', 'Precision', 'Ketepatan saat memprediksi churn'],
+  ['recall', 'Recall', 'Pelanggan churn yang tertangkap'], ['f1', 'F1-Score', 'Keseimbangan precision & recall'], ['roc_auc', 'ROC-AUC', 'Kemampuan membedakan kelas']];
+
+function renderEvaluation() {
+  const M = state.data.model, res = M.results, best = res.find(r => r.best), base = res[0];
+  // Kartu metrik model terbaik + selisih terhadap baseline
+  $('metricCards').innerHTML = METRICS.map(([k, label, desc], i) => {
+    const d = (best[k] - base[k]) * 100, cls = d >= 0 ? 'delta-up' : 'delta-down';
+    const color = ['blue', 'teal', 'orange', 'blue', 'teal'][i];
+    return `<div class="card kpi metric ${color}">
+      <div class="kpi-label">${label}</div>
+      <div class="kpi-value">${pct(best[k], 2)}</div>
+      <div class="bar"><i data-w="${best[k] * 100}"></i></div>
+      <div class="kpi-foot">${desc}<br><span class="${cls}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)} pp</span> vs baseline</div>
+    </div>`;
+  }).join('');
+  requestAnimationFrame(() => document.querySelectorAll('#metricCards .bar i').forEach(el => el.style.width = el.dataset.w + '%'));
+
+  // Tabel perbandingan iterasi (nilai tertinggi tiap kolom ditebalkan)
+  const cols = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc'];
+  const maxOf = Object.fromEntries(cols.map(c => [c, Math.max(...res.map(r => r[c]))]));
+  const iterBadge = { 1: '<span class="badge gray">Iterasi 1</span>', 2: '<span class="badge teal">Iterasi 2</span>', 3: '<span class="badge blue">Iterasi 3</span>' };
+  $('resultTable').innerHTML = `<thead><tr><th>Iterasi</th><th>Model</th><th class="num">CV ROC-AUC (5-Fold)</th>
+    <th class="num">Accuracy</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1-Score</th><th class="num">ROC-AUC (Test)</th></tr></thead><tbody>` +
+    res.map(r => `<tr class="${r.best ? 'best' : ''}"><td>${iterBadge[r.iteration]}</td><td>${r.model}${r.best ? ' ⭐' : ''}</td>
+      <td class="num">${r.cv_auc ? r.cv_auc.toFixed(4) + (r.cv_std ? ` <span class="hint">±${r.cv_std.toFixed(4)}</span>` : '') : '<span class="hint">–</span>'}</td>
+      ${cols.map(c => `<td class="num ${r[c] === maxOf[c] ? 'top' : ''}">${r[c].toFixed(4)}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  $('bestParams').innerHTML = '<span class="hint" style="align-self:center">Hyperparameter terbaik:</span>' +
+    Object.entries(M.best_params).map(([k, v]) => `<span class="chip">${k} = <b>${v}</b></span>`).join('');
+
+  renderConfusion();
+  // Kurva ROC
+  const pts = p => p.map(([x, y]) => ({ x, y }));
+  makeChart('roc', 'chartRoc', {
+    type: 'line',
+    data: { datasets: [
+      { label: `Tuned XGBoost + SMOTE (AUC = ${M.roc.tuned.auc.toFixed(4)})`, data: pts(M.roc.tuned.points), borderColor: C.blue, backgroundColor: C.blue + '14', fill: true, borderWidth: 3, pointRadius: 0, tension: .1 },
+      { label: `Baseline Logistic Regression (AUC = ${M.roc.baseline.auc.toFixed(4)})`, data: pts(M.roc.baseline.points), borderColor: C.orange, borderDash: [6, 4], borderWidth: 2.5, pointRadius: 0, tension: .1 },
+      { label: 'Random Guess (AUC = 0.5)', data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], borderColor: '#94A3B8', borderDash: [2, 3], borderWidth: 1.5, pointRadius: 0 }
+    ] },
+    options: {
+      maintainAspectRatio: false, parsing: false, interaction: { mode: 'nearest', intersect: false },
+      scales: { x: { type: 'linear', min: 0, max: 1, title: { display: true, text: 'False Positive Rate' }, grid: { color: '#F1F5F9' } },
+                y: { min: 0, max: 1, title: { display: true, text: 'True Positive Rate (Recall)' }, grid: { color: '#F1F5F9' } } },
+      plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => ` ${c.dataset.label.split(' (')[0]} — FPR ${c.raw.x.toFixed(3)}, TPR ${c.raw.y.toFixed(3)}` } } }
+    }
+  });
+  // Top 10 feature importance
+  const fi = M.feature_importance;
+  makeChart('fi', 'chartFI', {
+    type: 'bar',
+    data: { labels: fi.map(f => prettyFeature(f.feature)), datasets: [{ label: 'Importance', data: fi.map(f => f.importance),
+      backgroundColor: fi.map((_, i) => i < 3 ? C.blue : (i < 6 ? C.teal : C.teal + '88')), borderRadius: 6 }] },
+    options: {
+      indexAxis: 'y', maintainAspectRatio: false,
+      scales: { x: { grid: { color: '#F1F5F9' }, title: { display: true, text: 'Tingkat kepentingan (gain)' } }, y: { grid: { display: false } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` Importance: ${c.raw.toFixed(4)} (${pct(c.raw)} kontribusi)` } } }
+    }
+  });
+}
+
+// Nama fitur hasil OneHotEncoder dibuat lebih mudah dibaca
+function prettyFeature(f) {
+  const map = { tenure: 'Tenure (lama berlangganan)', MonthlyCharges: 'Tagihan Bulanan', TotalCharges: 'Total Tagihan', avg_monthly_spend: 'Rata-rata pengeluaran/bln',
+    total_services: 'Jumlah layanan', is_auto_pay: 'Auto-pay', SeniorCitizen: 'Senior Citizen' };
+  if (map[f]) return map[f];
+  const i = f.indexOf('_');
+  return i > 0 ? `${f.slice(0, i)} = ${f.slice(i + 1)}` : f;
+}
+
+// Confusion matrix interaktif (grid HTML)
+function renderConfusion() {
+  const [[tn, fp], [fn, tp]] = state.data.model.confusion_matrix;
+  const rowTot = [tn + fp, fn + tp], all = tn + fp + fn + tp, mode = state.cmMode;
+  const cells = [
+    { v: tn, r: 0, name: 'True Negative', bg: '#DBEAFE', fg: '#1D4ED8', info: `<b>${fmt(tn)} pelanggan loyal</b> diprediksi tetap bertahan dengan benar — tidak perlu biaya promo retensi.` },
+    { v: fp, r: 0, name: 'False Positive', bg: '#FFEDD5', fg: '#C2410C', info: `<b>${fmt(fp)} pelanggan loyal</b> keliru dianggap akan churn — risiko biaya promo yang kurang tepat sasaran (biaya relatif kecil).` },
+    { v: fn, r: 1, name: 'False Negative', bg: '#FEE2E2', fg: '#B91C1C', info: `<b>${fmt(fn)} pelanggan churn</b> tidak terdeteksi — kerugian terbesar karena pelanggan pergi tanpa intervensi.` },
+    { v: tp, r: 1, name: 'True Positive', bg: '#CCFBF1', fg: '#0F766E', info: `<b>${fmt(tp)} pelanggan churn berhasil terdeteksi</b> (Recall ${pct(tp / (tp + fn))}) — dapat diberi penawaran retensi lebih awal.` }
+  ];
+  const cellHtml = (c, i) => `<div class="cm-cell" data-i="${i}" style="background:${c.bg};color:${c.fg}">
+      <b>${mode === 'pct' ? pct(c.v / rowTot[c.r]) : fmt(c.v)}</b><span>${c.name}</span></div>`;
+  $('cmGrid').innerHTML = `<div></div><div class="cm-axis">Prediksi: No Churn</div><div class="cm-axis">Prediksi: Churn</div>
+    <div class="cm-axis">Aktual:<br>No Churn</div>${cellHtml(cells[0], 0)}${cellHtml(cells[1], 1)}
+    <div class="cm-axis">Aktual:<br>Churn</div>${cellHtml(cells[2], 2)}${cellHtml(cells[3], 3)}`;
+  $('cmGrid').querySelectorAll('.cm-cell').forEach(el => {
+    const show = () => { $('cmGrid').querySelectorAll('.cm-cell').forEach(x => x.classList.remove('sel')); el.classList.add('sel');
+      const c = cells[+el.dataset.i]; $('cmInfo').innerHTML = `<b style="color:${c.fg}">${c.name}</b> · ${pct(c.v / all)} dari seluruh data test<br>${c.info}`; };
+    el.addEventListener('mouseenter', show); el.addEventListener('click', show);
+  });
+}
+
+/* ======================= PREDIKSI PELANGGAN ======================= */
+const SERVICES = [['PhoneService', 'Phone', false], ['MultipleLines', 'Multi Lines', false], ['OnlineSecurity', 'Online Security', true], ['OnlineBackup', 'Online Backup', true],
+  ['DeviceProtection', 'Device Protect', true], ['TechSupport', 'Tech Support', true], ['StreamingTV', 'Streaming TV', true], ['StreamingMovies', 'Streaming Movies', true]];
+
+function initForm() {
+  $('svcGrid').innerHTML = SERVICES.map(([k, label]) => `<label class="svc" data-k="${k}"><input type="checkbox" value="${k}"> ${label}</label>`).join('');
+  const sync = () => {
+    const noNet = $('InternetService').value === 'No', noPhone = !document.querySelector('.svc[data-k=PhoneService] input').checked;
+    SERVICES.forEach(([k, , net]) => {
+      const el = document.querySelector(`.svc[data-k=${k}]`), dis = (net && noNet) || (k === 'MultipleLines' && noPhone);
+      el.classList.toggle('disabled', dis); if (dis) el.querySelector('input').checked = false;
+    });
+    const n = selectedServices().length; $('svcCount').textContent = n + ' layanan';
+    $('tenureVal').textContent = $('tenure').value + ' bulan';
+  };
+  $('predictForm').addEventListener('input', sync);
+  $('tenure').addEventListener('input', () => { if ($('autoTotal').dataset.on === '1') calcTotal(); });
+  $('MonthlyCharges').addEventListener('input', () => { if ($('autoTotal').dataset.on === '1') calcTotal(); });
+  // Sinkronisasi toggle auto-pay <-> metode pembayaran
+  $('PaymentMethod').addEventListener('change', () => { $('is_auto_pay').checked = $('PaymentMethod').value.includes('automatic'); autoPayLabel(); });
+  $('is_auto_pay').addEventListener('change', () => {
+    const on = $('is_auto_pay').checked, pm = $('PaymentMethod').value;
+    if (on && !pm.includes('automatic')) $('PaymentMethod').value = 'Bank transfer (automatic)';
+    if (!on && pm.includes('automatic')) $('PaymentMethod').value = 'Electronic check';
+    autoPayLabel();
+  });
+  $('autoTotal').addEventListener('click', e => { e.preventDefault(); $('autoTotal').dataset.on = '1'; calcTotal(); toast('TotalCharges = tenure × MonthlyCharges'); });
+  $('TotalCharges').addEventListener('input', () => $('autoTotal').dataset.on = '0');
+  $('presetRisk').addEventListener('click', () => applyPreset({ tenure: 2, Contract: 'Month-to-month', InternetService: 'Fiber optic', PaymentMethod: 'Electronic check',
+    MonthlyCharges: 95.5, TotalCharges: 191, services: ['PhoneService', 'StreamingTV', 'StreamingMovies'] }));
+  $('presetSafe').addEventListener('click', () => applyPreset({ tenure: 60, Contract: 'Two year', InternetService: 'DSL', PaymentMethod: 'Credit card (automatic)',
+    MonthlyCharges: 65.2, TotalCharges: 3912, services: ['PhoneService', 'OnlineSecurity', 'OnlineBackup', 'TechSupport', 'DeviceProtection'] }));
+  $('predictForm').addEventListener('submit', e => { e.preventDefault(); runPrediction(); });
+  applyPreset({ tenure: 12, Contract: 'Month-to-month', InternetService: 'Fiber optic', PaymentMethod: 'Electronic check', MonthlyCharges: 75, TotalCharges: 900, services: ['PhoneService', 'StreamingTV'] }, true);
+}
+function calcTotal() { $('TotalCharges').value = (Math.max(+$('tenure').value, 1) * +$('MonthlyCharges').value).toFixed(2); }
+function autoPayLabel() { $('autoPayText').textContent = $('is_auto_pay').checked ? 'Aktif (pembayaran otomatis)' : 'Tidak aktif'; }
+function selectedServices() { return [...document.querySelectorAll('#svcGrid input:checked')].map(i => i.value); }
+function applyPreset(p, silent) {
+  ['tenure', 'Contract', 'InternetService', 'PaymentMethod', 'MonthlyCharges', 'TotalCharges'].forEach(k => $(k).value = p[k]);
+  document.querySelectorAll('#svcGrid input').forEach(i => i.checked = p.services.includes(i.value));
+  $('is_auto_pay').checked = p.PaymentMethod.includes('automatic'); autoPayLabel();
+  $('predictForm').dispatchEvent(new Event('input'));
+  if (!silent) { toast('Profil contoh dimuat — klik Prediksi'); }
+}
+function collectForm() {
+  return {
+    tenure: +$('tenure').value, Contract: $('Contract').value, InternetService: $('InternetService').value, PaymentMethod: $('PaymentMethod').value,
+    MonthlyCharges: +$('MonthlyCharges').value, TotalCharges: +$('TotalCharges').value, services: selectedServices(),
+    total_services: selectedServices().length, is_auto_pay: $('is_auto_pay').checked ? 1 : 0,
+    gender: $('gender').value, SeniorCitizen: +$('SeniorCitizen').value, Partner: $('Partner').value, Dependents: $('Dependents').value, PaperlessBilling: $('PaperlessBilling').value
+  };
+}
+
+async function runPrediction() {
+  const btn = $('btnPredict'), payload = collectForm();
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Menghitung…';
+  let result = null;
+  // 1) Coba panggil endpoint Flask /predict (model .joblib asli)
+  if (!state.api) { state.api = await detectBackend(); setStatus(state.api); }
+  if (state.api && state.api.model) {
+    try {
+      const r = await fetchTimeout(state.api.base + '/predict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, 8000);
+      if (r.ok) result = await r.json();
+    } catch (e) { state.api = null; setStatus(null); }
+  }
+  // 2) Fallback simulasi ringan di browser bila backend offline
+  if (!result) { result = simulatePredict(payload); await new Promise(r => setTimeout(r, 350)); }
+  btn.disabled = false; btn.textContent = 'Prediksi Risiko Churn';
+  renderResult(result, payload);
+}
+
+// Simulasi offline: Logistic Regression ringan (koefisien dari data train, lihat static/data.json -> fallback_model)
+function simulatePredict(p) {
+  const m = state.data.fallback_model, autoPay = p.PaymentMethod.includes('automatic') ? 1 : 0;
+  const x = { tenure: p.tenure, MonthlyCharges: p.MonthlyCharges, TotalCharges: p.TotalCharges, total_services: p.total_services, is_auto_pay: autoPay };
+  let z = m.intercept;
+  for (const [k, s] of Object.entries(m.numeric)) z += m.coef[k] * (x[k] - s.mean) / s.std;
+  for (const [k, w] of Object.entries(m.coef)) if (k.includes('=')) { const [col, val] = k.split('='); if (p[col] === val) z += w; }
+  const prob = 1 / (1 + Math.exp(-z));
+  const row = { ...p, TechSupport: p.services.includes('TechSupport') ? 'Yes' : 'No', OnlineSecurity: p.services.includes('OnlineSecurity') ? 'Yes' : 'No' };
+  return { prediction: prob >= .5 ? 1 : 0, probability: +prob.toFixed(4), risk_level: prob >= .7 ? 'Tinggi' : prob >= .4 ? 'Sedang' : 'Rendah',
+    recommendations: localRecommendations(row, prob), source: 'browser-simulation' };
+}
+
+// Rekomendasi strategi (versi browser — selaras dengan fungsi recommendations() di app.py)
+function localRecommendations(r, prob) {
+  const recs = [], net = r.InternetService !== 'No';
+  if (r.Contract === 'Month-to-month') recs.push({ icon: '📝', title: 'Tawarkan upgrade kontrak tahunan', desc: 'Diskon 15–20% untuk migrasi ke kontrak 1 tahun (churn kontrak bulanan ±43% vs 2 tahun ±3%).' });
+  if (r.TechSupport === 'No' && net) recs.push({ icon: '🛠️', title: 'Bonus TechSupport gratis 3 bulan', desc: 'Pelanggan tanpa TechSupport jauh lebih rentan churn; dukungan teknis meningkatkan loyalitas.' });
+  if (r.OnlineSecurity === 'No' && net) recs.push({ icon: '🔒', title: 'Bundling OnlineSecurity', desc: 'Tambahkan proteksi keamanan online sebagai paket bundling hemat.' });
+  if (r.PaymentMethod === 'Electronic check') recs.push({ icon: '💳', title: 'Dorong pembayaran otomatis (auto-pay)', desc: 'Cashback kecil untuk beralih ke kartu kredit/transfer bank otomatis.' });
+  if (r.tenure <= 12) recs.push({ icon: '🎁', title: 'Program onboarding pelanggan baru', desc: 'Welcome call, panduan layanan, dan loyalty point di 12 bulan pertama (fase churn tertinggi).' });
+  if (r.InternetService === 'Fiber optic' && r.MonthlyCharges > 80) recs.push({ icon: '📉', title: 'Evaluasi harga paket Fiber Optic', desc: 'Tawarkan paket fiber yang lebih terjangkau atau upgrade kecepatan tanpa biaya tambahan.' });
+  if (prob < .3) recs.unshift({ icon: '✅', title: 'Pertahankan & lakukan upselling', desc: 'Pelanggan loyal: tawarkan layanan premium/streaming dan program referral.' });
+  else if (prob >= .7) recs.unshift({ icon: '🚨', title: 'Prioritas retensi — hubungi dalam 7 hari', desc: 'Tim retensi melakukan personal call dengan penawaran khusus.' });
+  return recs.slice(0, 5);
+}
+
+function renderResult(res, p) {
+  const prob = res.probability, churn = res.prediction === 1;
+  const cls = churn ? (prob >= .7 ? 'risk' : 'mid') : 'safe';
+  const color = prob >= .7 ? C.red : prob >= .5 ? C.orange : prob >= .4 ? '#F59E0B' : C.teal;
+  const arcLen = Math.PI * 90;
+  $('resultSource').innerHTML = res.source === 'flask-model'
+    ? '<span class="badge teal">● Model asli (Flask /predict · XGBoost .joblib)</span>'
+    : '<span class="badge orange">● Simulasi offline (backend tidak aktif)</span>';
+  $('resultBody').innerHTML = `
+    <div class="result-status ${cls}">
+      <div class="ico">${churn ? '⚠️' : '🛡️'}</div>
+      <div><h3 style="color:${churn ? (cls === 'risk' ? '#B91C1C' : '#C2410C') : '#0F766E'}">${churn ? 'Berisiko Churn' : 'Aman (Retain)'}</h3>
+        <div class="hint">Tingkat risiko: <b>${res.risk_level}</b> · threshold 50% · tenure ${p.tenure} bln · ${p.Contract}</div></div>
+    </div>
+    <div class="gauge">
+      <svg viewBox="0 0 220 125">
+        <path d="M20 115 A90 90 0 0 1 200 115" fill="none" stroke="#F1F5F9" stroke-width="18" stroke-linecap="round"/>
+        <path id="gaugeArc" d="M20 115 A90 90 0 0 1 200 115" fill="none" stroke="${color}" stroke-width="18" stroke-linecap="round"
+          stroke-dasharray="${arcLen}" stroke-dashoffset="${arcLen}" style="transition:stroke-dashoffset 1s ease"/>
+      </svg>
+      <div class="gauge-val"><b style="color:${color}">${pct(prob, 1)}</b><span>Probabilitas Churn</span></div>
+    </div>
+    <div class="prob-bar"><i style="left:0%"></i></div>
+    <div class="prob-scale"><span>0% Aman</span><span>50% threshold</span><span>100% Churn</span></div>
+    <div class="card-title" style="margin-top:20px">Rekomendasi Strategi Pemasaran</div>
+    <div class="rec-list">${res.recommendations.map(r => `<div class="rec"><div class="ico">${r.icon}</div><div><h4>${r.title}</h4><p>${r.desc}</p></div></div>`).join('')
+      || '<div class="hint">Tidak ada rekomendasi khusus.</div>'}</div>`;
+  requestAnimationFrame(() => setTimeout(() => {
+    $('gaugeArc').style.strokeDashoffset = arcLen * (1 - prob);
+    document.querySelector('.prob-bar i').style.left = `calc(${prob * 100}% - 2px)`;
+  }, 30));
+}
+
+/* ======================= STRATEGI & INSIGHT ======================= */
+function renderStrategy() {
+  const D = state.data, all = D.splits.all, t = all.tenure, k = all.kpi;
+  const rates = t.churn.map((c, i) => c / (c + t.retain[i]));
+  const worst = rates.indexOf(Math.max(...rates));
+  const first12 = (t.churn[0] + t.churn[1]) / (t.churn[0] + t.churn[1] + t.retain[0] + t.retain[1]);
+  const share12 = (t.churn[0] + t.churn[1]) / k.churn;
+  const segs = [...D.segments].sort((a, b) => b.churn_rate - a.churn_rate);
+  const top = segs[0], ctr = all.factors.Contract;
+
+  $('highlights').innerHTML = `
+    <div class="card highlight red"><div class="kpi-label">Penurunan Pelanggan Terbesar</div><div class="big">${pct(rates[worst])}</div>
+      <div class="kpi-foot">Churn rate pada fase <b>${t.labels[worst]}</b>. ${pct(share12, 0)} dari seluruh churn terjadi di 12 bulan pertama.</div></div>
+    <div class="card highlight orange"><div class="kpi-label">Pendapatan Berisiko / Bulan</div><div class="big">${usd(k.revenue_at_risk, 0)}</div>
+      <div class="kpi-foot">${pct(k.revenue_at_risk / k.monthly_revenue)} dari total tagihan bulanan hilang akibat ${fmt(k.churn)} pelanggan churn.</div></div>
+    <div class="card highlight"><div class="kpi-label">Segmen Prioritas #1</div><div class="big">${pct(top.churn_rate)}</div>
+      <div class="kpi-foot"><b>${top.segment}</b> — ${fmt(top.customers)} pelanggan, ${fmt(top.churn)} churn.</div></div>
+    <div class="card highlight teal"><div class="kpi-label">Efek Kontrak Panjang</div><div class="big">${(ctr.churn_rate[0] / ctr.churn_rate[ctr.churn_rate.length - 1]).toFixed(0)}×</div>
+      <div class="kpi-foot">Kontrak bulanan (${pct(ctr.churn_rate[0])}) lebih berisiko dibanding kontrak 2 tahun (${pct(ctr.churn_rate[ctr.churn_rate.length - 1])}).</div></div>`;
+
+  // Kurva penurunan: churn rate per fase tenure + pelanggan yang hilang
+  makeChart('decline', 'chartDecline', {
+    data: { labels: t.labels, datasets: [
+      { type: 'line', label: 'Churn rate (%)', data: rates.map(r => +(r * 100).toFixed(2)), borderColor: C.red, backgroundColor: C.red + '1A', fill: true, tension: .35, borderWidth: 3, pointRadius: 5, yAxisID: 'y1' },
+      { type: 'bar', label: 'Pelanggan churn', data: t.churn, backgroundColor: C.orange + 'AA', borderRadius: 6 },
+      { type: 'bar', label: 'Pelanggan bertahan', data: t.retain, backgroundColor: C.teal + '55', borderRadius: 6 }
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { grid: { display: false } }, y: { title: { display: true, text: 'Jumlah pelanggan' }, grid: { color: '#F1F5F9' } },
+                y1: { position: 'right', min: 0, max: 100, grid: { display: false }, ticks: { callback: v => v + '%' } } },
+      plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.type === 'line' ? ` Churn rate: ${c.raw.toLocaleString('id-ID')}%` : ` ${c.dataset.label}: ${fmt(c.raw)}` } } } }
+  });
+
+  $('segmentList').innerHTML = segs.map(s => {
+    const col = s.churn_rate >= .5 ? C.red : s.churn_rate >= .3 ? C.orange : C.teal;
+    return `<div class="seg-row" title="${fmt(s.customers)} pelanggan · ${fmt(s.churn)} churn · pendapatan berisiko ${usd(s.revenue_at_risk, 0)}/bln">
+      <div><b>${s.segment}</b><div class="hint">${fmt(s.customers)} pelanggan · berisiko ${usd(s.revenue_at_risk, 0)}/bln</div></div>
+      <div class="seg-bar"><i style="width:${s.churn_rate * 100}%;background:${col}"></i></div>
+      <div style="text-align:right;font-weight:800;color:${col}">${pct(s.churn_rate)}</div></div>`;
+  }).join('') + '<div class="note">Segmen dihitung dari data gabungan 7.043 pelanggan. Arahkan kursor untuk detail.</div>';
+
+  const actions = [
+    { t: 'Migrasi Kontrak Bulanan → Tahunan', d: 'Diskon 15–20% atau gratis 1 bulan bagi pelanggan Month-to-month yang beralih ke kontrak 1–2 tahun.', seg: 'Month-to-month', kpi: 'Target: churn −10 pp', time: 'Jangka pendek' },
+    { t: 'Onboarding 90 Hari Pertama', d: 'Welcome call, tutorial layanan, dan poin loyalitas untuk pelanggan baru — fase dengan churn tertinggi.', seg: 'Tenure ≤ 12 bln', kpi: 'Target: churn awal < 35%', time: 'Jangka pendek' },
+    { t: 'Bundling TechSupport & Security', d: 'Gratis TechSupport + OnlineSecurity 3 bulan untuk pelanggan Fiber Optic yang belum memakainya.', seg: 'Fiber optic tanpa add-on', kpi: 'Target: adopsi add-on +25%', time: 'Jangka menengah' },
+    { t: 'Kampanye Auto-Pay', d: 'Cashback untuk beralih dari Electronic check ke kartu kredit / transfer bank otomatis.', seg: 'Electronic check', kpi: 'Target: 30% migrasi', time: 'Jangka menengah' }
+  ];
+  $('actionPlan').innerHTML = actions.map((a, i) => `<div class="card action"><div class="action-num">${i + 1}</div><h4>${a.t}</h4><p>${a.d}</p>
+    <div class="meta"><span class="badge orange">${a.seg}</span><span class="badge teal">${a.kpi}</span><span class="badge gray">${a.time}</span></div></div>`).join('');
+}
+
+/* ======================= NAVIGASI SPA ======================= */
+const rendered = {};
+function showPage(name) {
+  if (!document.getElementById('page-' + name)) name = 'dashboard';
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === name));
+  // Grafik dirender saat halaman pertama kali tampil agar ukuran canvas tepat
+  if (!rendered[name] && state.data) {
+    rendered[name] = true;
+    ({ dashboard: renderDashboard, evaluasi: renderEvaluation, strategi: renderStrategy, prediksi: () => {} })[name]();
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function bindSegmented(id, cb) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); cb(b);
+  });
+}
+
+async function init() {
+  initForm();
+  bindSegmented('splitFilter', b => { state.split = b.dataset.split; renderDashboard(); });
+  bindSegmented('tenureMode', b => { state.tenureMode = b.dataset.mode; renderTenureChart(); });
+  bindSegmented('cmMode', b => { state.cmMode = b.dataset.mode; renderConfusion(); });
+  window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
+
+  state.api = await detectBackend();   // cek apakah Flask aktif
+  setStatus(state.api);
+  state.data = await loadData();       // muat data statistik
+  if (!state.data || !state.data.splits) { toast('Data dashboard tidak ditemukan'); return; }
+  $('footMeta').textContent = 'Data: ' + state.data.meta.dataset + ' · diperbarui ' + state.data.meta.generated_at;
+  showPage(location.hash.slice(1) || 'dashboard');
+}
+init();
+</script>
+</body>
+</html>
